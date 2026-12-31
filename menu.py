@@ -8,7 +8,9 @@
 import time
 import display as D
 import logic
-from sequencer import Sequencer, Mode
+from sequencer import Sequencer, Mode, ARP_DIRS
+
+MODE_NAMES = {Mode.MATRIX: 'Matrix', Mode.CLOCK: 'Clock', Mode.ARP: 'Arp'}
 
 NOTE = D.NAMES
 V2MODES = ('off', 'canon', 'mirror')
@@ -19,8 +21,8 @@ def _items(app):
     q = app.seq
     it = [
         # (label, current value as text, change(delta), what to redraw)
-        ('Mode', lambda: 'Matrix' if q.mode == Mode.MATRIX else 'Clock',
-         lambda d: setattr(q, 'mode', Mode.CLOCK if q.mode == Mode.MATRIX else Mode.MATRIX), 'top'),
+        ('Mode', lambda: MODE_NAMES[q.mode],
+         lambda d: setattr(q, 'mode', Mode.ALL[(Mode.ALL.index(q.mode) + d) % len(Mode.ALL)]), 'top'),
     ]
     if q.mode == Mode.MATRIX:
         it += [
@@ -31,6 +33,12 @@ def _items(app):
             ('New row', lambda: 'click', None, 'new'),
             ('Chords', lambda: 'strict' if logic.CHORDS is logic.STRICT else 'maj/min',
              lambda d: logic.set_strict(logic.CHORDS is not logic.STRICT), 'none'),
+        ]
+    elif q.mode == Mode.ARP:
+        it += [
+            ('Direction', lambda: q.arp_dir,
+             lambda d: setattr(q, 'arp_dir', ARP_DIRS[(ARP_DIRS.index(q.arp_dir) + d) % len(ARP_DIRS)]), 'top'),
+            ('Notes', lambda: ' '.join(NOTE[p] for p in q.arp_notes)[:9], None, 'none'),
         ]
     else:
         it += [
@@ -155,6 +163,8 @@ class Menu:
         if redraw == 'new':
             self.app.changed('new')
             self.draw()
+            return
+        if change is None:                    # information only (e.g. Notes)
             return
         self.editing = not self.editing
         self.draw()

@@ -13,7 +13,11 @@
 #   RST in              matrix: back to the first note. Tone clock (Play = triangle):
 #                       next triangle.
 #   click               open the menu
-#   hold (0.7 s)        new row (matrix) / next field (tone clock)
+#   hold (0.7 s)        new row (matrix) / next field (tone clock) / pick note (arp)
+#   Arp mode            turn the knob to move the cursor round the circle, hold
+#                       to add or remove that note. Menu > Direction: up, down,
+#                       up-down, down-up, up-down+, down-up+, converge, diverge,
+#                       as played (the order you picked the notes).
 #   Settings            remembered on the Pico (state.py), a few seconds after the
 #                       last change. Toggles are read from the panel, not stored.
 #   DIR toggle          play backwards (P<->R, I<->RI, clock reversed)
@@ -35,7 +39,7 @@ import display as D
 import hw
 import config
 import engine as E
-from sequencer import Sequencer, Mode
+from sequencer import Sequencer, Mode, ARP_DIRS
 from menu import Menu
 import state
 
@@ -96,6 +100,8 @@ class App:
             steps.append((d1, d2, key, pc, pc2, d2n, pcn, keyn))
         if q.mode == Mode.MATRIX:
             view = ('m', q.matrix(), q.line(), D.USE_NAMES)
+        elif q.mode == Mode.ARP:
+            view = ('a', q.groups, q.arp_dir, D.USE_NAMES)
         else:
             sub = 'field %d/%d' % (q.variant + 1, q.variants()) if q.full else 'no 12-tone field'
             view = ('c', q.groups, q.hour, sub, D.USE_NAMES)
@@ -128,7 +134,11 @@ class App:
             if old is None or old[0] != 'm' or old[1] != m or old[3] != view[3]:
                 sc.matrix.show(m)
             sc.matrix.set_line(kind, i)
+        elif view[0] == 'a':
+            sc.clock.cursor = self.seq.cursor
+            sc.clock.show(view[1], 1, view[2], title='ARP')
         else:
+            sc.clock.cursor = None
             _, groups, hour, sub, _ = view
             sc.clock.show(groups, hour, sub)
 
@@ -138,6 +148,8 @@ class App:
         q, sc = self.seq, self.screen
         if q.mode == Mode.MATRIX:
             sc.line(0, 'MATRIX  %s' % q.name())
+        elif q.mode == Mode.ARP:
+            sc.line(0, 'ARP %s  %d notes' % (q.arp_dir, len(q.arp_notes)))
         else:
             tri = ' T%d' % (q.group % len(q.groups) + 1) if q.loop and q.groups else ''
             sc.line(0, 'CLOCK %s %d/%d%s' % (q.name()[5:], q.variant + 1, q.variants(), tri))
@@ -156,7 +168,10 @@ class App:
             else:
                 dac = 'DAC ok' if self.out.dac_ok else 'No DAC (screen)'
             sc.line(4, dac, D.DIM)
-            sc.line(5, 'Click=menu Hold=new', D.DIM)
+            if q.mode == Mode.ARP:
+                sc.line(5, 'Turn=note Hold=pick', D.DIM)
+            else:
+                sc.line(5, 'Click=menu Hold=new', D.DIM)
 
     def draw_note(self):
         if self.menu.open:
@@ -168,8 +183,8 @@ class App:
         pc, pc2 = pat.steps[self.now_i][3:5]
         if self.eng.v2_eff:
             pc2 = self.eng.v2_pc if self.eng.v2_pc >= 0 else None
-        two = D.NAMES[pc2] if pc2 is not None else ''
-        self.screen.line(1, 'Note %-3s %-3s %2d/%d' % (D.NAMES[pc], two, self.now_i + 1, pat.n))
+        two = D.NAMES[pc2 % 12] if pc2 is not None else ''
+        self.screen.line(1, 'Note %-3s %-3s %2d/%d' % (D.NAMES[pc % 12], two, self.now_i + 1, pat.n))
 
     def changed(self, what):
         """Something changed. what: 'top', 'line', 'new' or 'none'."""
@@ -256,6 +271,8 @@ class App:
             else:
                 q.form = ('P', 'R', 'I', 'RI')[r % 4]
                 q.num = (q.num + 5) % 12
+        elif q.mode == Mode.ARP:
+            q.arp_dir = ARP_DIRS[(ARP_DIRS.index(q.arp_dir) + 1) % len(ARP_DIRS)]
         elif q.loop and (q.group + 1) % len(q.groups):
             q.group += 1                                  # next triangle
         elif q.variants() > 1:
@@ -283,14 +300,18 @@ class App:
                 self.menu.turn(d)
             else:
                 q = self.seq
-                if q.mode == Mode.MATRIX:
-                    q.num = (q.num + d) % 12
-                elif q.loop:
-                    q.group = (q.group + d) % len(q.groups)       # other triangle
+                if q.mode == Mode.ARP:                    # move the cursor round the circle
+                    q.cursor = (q.cursor + d) % 12
+                    self.screen.clock.set_cursor(q.cursor)
                 else:
-                    q.variant = (q.variant + d) % q.variants()   # same hour, other field
-                self.publish()
-                self.draw_status()
+                    if q.mode == Mode.MATRIX:
+                        q.num = (q.num + d) % 12
+                    elif q.loop:
+                        q.group = (q.group + d) % len(q.groups)       # other triangle
+                    else:
+                        q.variant = (q.variant + d) % q.variants()   # same hour, other field
+                    self.publish()
+                    self.draw_status()
         b = self.btn.poll()
         if b:
             self.saver.touch()
@@ -300,7 +321,11 @@ class App:
             else:
                 self.menu.show()
         elif b == 'long':
-            self.changed('new')
+            if self.seq.mode == Mode.ARP:              # add / remove the note under the cursor
+                self.seq.toggle_note(self.seq.cursor)
+                self.publish()
+            else:
+                self.changed('new')
             self.draw_status()
         self.menu.idle()
 

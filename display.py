@@ -278,6 +278,7 @@ class ClockView:
         self.group_of = {}
         self.now = None
         self.now2 = None
+        self.cursor = None
 
     def _disc(self, x, y, r, color):
         for dy in range(-r, r + 1):
@@ -287,6 +288,8 @@ class ClockView:
     def _line(self, p0, p1, color):
         (x0, y0), (x1, y1) = p0, p1
         n = max(abs(x1 - x0), abs(y1 - y0))
+        if n == 0:                              # a one-note chord: nothing to draw
+            return
         for i in range(0, n + 1, 2):            # every 2nd pixel, 3x3 blocks
             x = x0 + (x1 - x0) * i // n
             y = y0 + (y1 - y0) * i // n
@@ -299,6 +302,8 @@ class ClockView:
             col, fg = NOW_BG, NOW_TXT
         elif style == 'now2':
             col, fg = NOW2_BG, NOW_TXT
+        elif style == 'cursor':
+            col, fg = TXT, BG
         elif g is None:
             col, fg = CELL, DIM
         else:
@@ -308,8 +313,9 @@ class ClockView:
         _, buf, w, h = big_text(lab, fg, col, 2, 1.5 if len(lab) > 1 else 2)
         self.lcd.blit(buf, x - w // 2, y - h // 2 + 1, w, h)
 
-    def show(self, groups, hour, sub=''):
-        """groups: list of note-lists (trichords). hour: 1..12."""
+    def show(self, groups, hour, sub='', title=None):
+        """groups: list of note-lists (trichords). hour: 1..12.
+        title: text in the middle instead of the hour (arp mode)."""
         self.groups, self.now, self.now2 = groups, None, None
         self.group_of = {}
         for gi, g in enumerate(groups):
@@ -321,9 +327,9 @@ class ClockView:
             for i in range(len(pts)):
                 self._line(pts[i], pts[(i + 1) % len(pts)], GROUP[gi % 4])
         for pc in range(12):
-            self._dot(pc, 'normal')
-        # hour in the middle
-        txt = ROMAN[hour - 1]
+            self._dot(pc, self._style(pc))
+        # hour (or title) in the middle
+        txt = title or ROMAN[hour - 1]
         _, buf, w, h = big_text(txt, TXT, BG, 4)
         self.lcd.blit(buf, CX - w // 2, CY - h // 2 - 8, w, h)
         if sub:
@@ -335,7 +341,17 @@ class ClockView:
             return 'now'
         if pc == self.now2:
             return 'now2'
+        if pc == self.cursor:
+            return 'cursor'
         return 'normal'
+
+    def set_cursor(self, pc):
+        """Arp mode: the note under the knob, or None."""
+        old, self.cursor = self.cursor, pc
+        if old is not None and self.groups:
+            self._dot(old, self._style(old))
+        if pc is not None and self.groups:
+            self._dot(pc, self._style(pc))
 
     def set_now(self, pc):
         old, self.now = self.now, pc

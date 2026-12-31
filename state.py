@@ -16,7 +16,7 @@ import time
 import config
 import logic
 import display as D
-from sequencer import Mode
+from sequencer import Mode, ARP_DIRS
 
 PATH = '/state.json'
 TMP = '/state.tmp'
@@ -24,7 +24,7 @@ VERSION = 1
 
 # Sequencer fields to remember, with a check for each value.
 SEQ = {
-    'mode': lambda v: v in (Mode.MATRIX, Mode.CLOCK),
+    'mode': lambda v: v in Mode.ALL,
     'form': lambda v: v in ('P', 'R', 'I', 'RI'),
     'num': lambda v: v in range(12),
     'hour': lambda v: v in range(1, 13),
@@ -33,6 +33,10 @@ SEQ = {
     'octave': lambda v: v in range(0, 5),
     'loop': lambda v: v in (True, False),
     'group': lambda v: v in range(4),
+    'arp_notes': lambda v: (isinstance(v, list) and 0 < len(v) <= 12
+                            and len(set(v)) == len(v) and all(p in range(12) for p in v)),
+    'arp_dir': lambda v: v in ARP_DIRS,
+    'cursor': lambda v: v in range(12),
     'v2mode': lambda v: v in ('off', 'canon', 'mirror'),
     'v2shift': lambda v: v in range(1, 12),
     'v2trans': lambda v: v in range(12),
@@ -56,7 +60,8 @@ def snapshot(app):
     d = {'v': VERSION, 'row': list(q.m0[0]),
          'strict': logic.CHORDS is logic.STRICT, 'names': D.USE_NAMES}
     for k in SEQ:
-        d[k] = getattr(q, k)
+        v = getattr(q, k)
+        d[k] = list(v) if isinstance(v, list) else v    # a copy, so later edits show up as changes
     for k in APP:
         d[k] = getattr(app, k)
     if d['clock_src'] not in ('ext', 'int'):
