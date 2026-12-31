@@ -1,4 +1,5 @@
-# hw.py - inputs and outputs: encoder, button, clock/reset, toggles, DAC, gates
+# hw.py - panel inputs (encoder, button, toggles) and the output pins + DAC setup.
+# Clock, reset, DAC writes and gate timing live in engine.py (core 1).
 from machine import Pin, I2C
 import machine
 import time
@@ -58,27 +59,6 @@ class Button:
         return None
 
 
-class TrigIn:
-    """Clock or reset input. Counts rising edges in the background."""
-
-    def __init__(self, pin):
-        self.p = Pin(pin, Pin.IN, Pin.PULL_DOWN)
-        self.n = 0
-        self.p.irq(self._irq, Pin.IRQ_RISING)
-
-    def _irq(self, _):
-        self.n += 1
-
-    def take(self):
-        irq = machine.disable_irq()
-        n, self.n = self.n, 0
-        machine.enable_irq(irq)
-        return n
-
-    def high(self):
-        return self.p.value() == 1
-
-
 class Toggle:
     """Panel toggle to GND. flipped() is True when the switch closes."""
 
@@ -92,10 +72,11 @@ class Toggle:
 class Outputs:
     def __init__(self):
         self.gate = Pin(config.PIN_GATE, Pin.OUT)
+        self.gate2 = Pin(config.PIN_GATE2, Pin.OUT)
         self.trig = Pin(config.PIN_TRIG, Pin.OUT)
         self.end = Pin(config.PIN_END, Pin.OUT)
         self.led = Pin('LED', Pin.OUT)              # on-board LED blinks per note
-        for p in (self.gate, self.trig, self.end):
+        for p in (self.gate, self.gate2, self.trig, self.end):
             self.set(p, False)
         self.i2c = I2C(0, sda=Pin(config.PIN_SDA), scl=Pin(config.PIN_SCL), freq=400000)
         try:
@@ -103,23 +84,30 @@ class Outputs:
         except OSError:
             found = []
         self.dac_ok = bool(config.DAC_TYPE) and config.DAC_ADDR in found
+        if config.DAC_TYPE == 'MCP4728':            # second voice = channel B of the same chip
+            self.dac2_ok = self.dac_ok
+        else:
+            self.dac2_ok = bool(config.DAC_TYPE) and config.DAC2_ADDR is not None \
+                and config.DAC2_ADDR in found
 
     def set(self, pin, on):
         pin.value((not on) if config.INVERT_OUTPUTS else on)
 
-    def note(self, semis):
-        """Send a pitch: semitones above 0V (0..60 = 5 octaves)."""
-        volts = semis / 12
-        code = int(round(volts / config.GAIN / config.DAC_VREF * 4095))
+    def addr(self, voice):
+        """I2C address of the DAC for voice 0 or 1."""
+        if config.DAC_TYPE == 'MCP4728' or voice == 0:
+            return config.DAC_ADDR
+        return config.DAC2_ADDR
+
+    def payload(self, semis, voice=0):
+        """Ready-made DAC bytes for a pitch (semitones above 0V), or None
+        when that DAC is missing. The engine sends these as they are."""
+        ok = self.dac_ok if voice == 0 else self.dac2_ok
+        if not ok:
+            return None
+        code = int(round(semis / 12 / config.GAIN / config.DAC_VREF * 4095))
         code = max(0, min(4095, code))
-        if not self.dac_ok:
-            return code
-        try:
-            if config.DAC_TYPE == 'MCP4728':
-                # channel A, internal 2.048 V reference, gain 1
-                self.i2c.writeto(config.DAC_ADDR, bytes([0x58, 0x80 | (code >> 8), code & 0xFF]))
-            else:
-                self.i2c.writeto(config.DAC_ADDR, bytes([(code >> 8) & 0x0F, code & 0xFF]))
-        except OSError:
-            self.dac_ok = False
-        return code
+        if config.DAC_TYPE == 'MCP4728':
+            # channel A or B, internal 2.048 V reference, gain 1
+            return bytes([0x58 | (voice << 1), 0x80 | (code >> 8), code & 0xFF])
+        return bytes([(code >> 8) & 0x0F, code & 0xFF])

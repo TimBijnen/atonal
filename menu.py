@@ -11,6 +11,8 @@ import logic
 from sequencer import Sequencer, Mode
 
 NOTE = D.NAMES
+V2MODES = ('off', 'canon', 'mirror')
+V2CLK = ('auto', 'v1', 'own')
 
 
 def _items(app):
@@ -36,6 +38,29 @@ def _items(app):
              lambda d: (setattr(q, 'hour', (q.hour - 1 + d) % 12 + 1), setattr(q, 'variant', 0)), 'top'),
             ('Field', lambda: '%d/%d' % (q.variant + 1, q.variants()),
              lambda d: setattr(q, 'variant', (q.variant + d) % q.variants()), 'top'),
+            ('Play', lambda: 'triangle' if q.loop else 'field',
+             lambda d: setattr(q, 'loop', not q.loop), 'none'),
+            ('Triangle', lambda: '%d/%d' % (q.group % len(q.groups) + 1, len(q.groups)),
+             lambda d: setattr(q, 'group', (q.group + d) % len(q.groups)), 'none'),
+        ]
+    it += [
+        ('Voice 2', lambda: q.v2mode,
+         lambda d: setattr(q, 'v2mode', V2MODES[(V2MODES.index(q.v2mode) + d) % 3]), 'none'),
+    ]
+    if q.v2mode == 'canon':
+        it += [('V2 shift', lambda: '%d steps' % q.v2shift,
+                lambda d: setattr(q, 'v2shift', max(1, min(11, q.v2shift + d))), 'none')]
+    if app.out.dac2_ok:
+        it += [
+            ('V2 clock', lambda: app.v2_clock,
+             lambda d: app.set_v2_clock(V2CLK[(V2CLK.index(app.v2_clock) + d) % 3]), 'none'),
+        ]
+    if q.v2mode != 'off':
+        it += [
+            ('V2 trans', lambda: '+%d' % q.v2trans,
+             lambda d: setattr(q, 'v2trans', (q.v2trans + d) % 12), 'none'),
+            ('V2 oct', lambda: str(q.v2oct),
+             lambda d: setattr(q, 'v2oct', max(0, min(4, q.v2oct + d))), 'none'),
         ]
     it += [
         ('Transpose', lambda: NOTE[q.transpose],

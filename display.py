@@ -31,6 +31,7 @@ CELL    = rgb(28, 32, 40)      # normal cell
 TXT     = rgb(220, 224, 230)   # normal text
 LINE_BG = rgb(30, 70, 140)     # the row/column being played
 NOW_BG  = rgb(255, 170, 0)     # the note playing now
+NOW2_BG = rgb(0, 200, 220)     # voice 2 on its own clock (TRIG IN 2)
 NOW_TXT = rgb(0, 0, 0)
 DIM     = rgb(120, 128, 140)   # labels, inactive text
 SEL_BG  = rgb(30, 70, 140)     # selected menu line
@@ -179,7 +180,8 @@ class Screen:
 class MatrixView:
     """The 12x12 square. Moves the highlight with as little drawing as possible."""
 
-    STYLES = {'normal': (TXT, CELL), 'line': (TXT, LINE_BG), 'now': (NOW_TXT, NOW_BG)}
+    STYLES = {'normal': (TXT, CELL), 'line': (TXT, LINE_BG), 'now': (NOW_TXT, NOW_BG),
+              'now2': (NOW_TXT, NOW2_BG)}
 
     def __init__(self, lcd):
         self.lcd = lcd
@@ -187,6 +189,7 @@ class MatrixView:
         self.cache = {}            # (label, style) -> ready-made cell buffer
         self.line = None           # ('row' | 'col', index)
         self.now = None            # (r, c) of the highlighted note
+        self.now2 = None           # (r, c) of voice 2 on its own clock
 
     def _cell_buf(self, pc, style):
         lab = label(pc)
@@ -209,6 +212,8 @@ class MatrixView:
     def _style(self, r, c):
         if self.now == (r, c):
             return 'now'
+        if self.now2 == (r, c):
+            return 'now2'
         if self.line:
             kind, i = self.line
             if (kind == 'row' and r == i) or (kind == 'col' and c == i):
@@ -223,7 +228,7 @@ class MatrixView:
 
     def show(self, m):
         """Draw a whole matrix (about half a second)."""
-        self.m, self.line, self.now = m, None, None
+        self.m, self.line, self.now, self.now2 = m, None, None, None
         for r in range(12):
             for c in range(12):
                 self._draw_cell(r, c, 'normal')
@@ -242,6 +247,13 @@ class MatrixView:
             self._draw_cell(old[0], old[1], self._style(*old))
         if cell:
             self._draw_cell(cell[0], cell[1], 'now')
+
+    def set_now2(self, cell):
+        old, self.now2 = self.now2, cell
+        if old and self.m:
+            self._draw_cell(old[0], old[1], self._style(*old))
+        if cell and self.m:
+            self._draw_cell(cell[0], cell[1], self._style(*cell))
 
     def flush_cache(self):
         self.cache = {}
@@ -265,6 +277,7 @@ class ClockView:
         self.groups = []
         self.group_of = {}
         self.now = None
+        self.now2 = None
 
     def _disc(self, x, y, r, color):
         for dy in range(-r, r + 1):
@@ -284,6 +297,8 @@ class ClockView:
         g = self.group_of.get(pc)
         if style == 'now':
             col, fg = NOW_BG, NOW_TXT
+        elif style == 'now2':
+            col, fg = NOW2_BG, NOW_TXT
         elif g is None:
             col, fg = CELL, DIM
         else:
@@ -295,7 +310,7 @@ class ClockView:
 
     def show(self, groups, hour, sub=''):
         """groups: list of note-lists (trichords). hour: 1..12."""
-        self.groups, self.now = groups, None
+        self.groups, self.now, self.now2 = groups, None, None
         self.group_of = {}
         for gi, g in enumerate(groups):
             for pc in g:
@@ -315,12 +330,26 @@ class ClockView:
             _, buf, w, h = big_text(sub, DIM, BG, 1)
             self.lcd.blit(buf, CX - w // 2, CY + 20, w, h)
 
+    def _style(self, pc):
+        if pc == self.now:
+            return 'now'
+        if pc == self.now2:
+            return 'now2'
+        return 'normal'
+
     def set_now(self, pc):
         old, self.now = self.now, pc
         if old is not None:
-            self._dot(old, 'normal')
+            self._dot(old, self._style(old))
         if pc is not None:
             self._dot(pc, 'now')
+
+    def set_now2(self, pc):
+        old, self.now2 = self.now2, pc
+        if old is not None and self.groups:
+            self._dot(old, self._style(old))
+        if pc is not None and self.groups:
+            self._dot(pc, self._style(pc))
 
 
 def init():
