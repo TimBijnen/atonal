@@ -14,6 +14,8 @@
 #                       next triangle.
 #   click               open the menu
 #   hold (0.7 s)        new row (matrix) / next field (tone clock)
+#   Settings            remembered on the Pico (state.py), a few seconds after the
+#                       last change. Toggles are read from the panel, not stored.
 #   DIR toggle          play backwards (P<->R, I<->RI, clock reversed)
 #   MODE toggle         swap rows and columns (P<->I)
 #   CLOCK IN            master clock (menu Clock = ext); both voices step on it
@@ -35,6 +37,7 @@ import config
 import engine as E
 from sequencer import Sequencer, Mode
 from menu import Menu
+import state
 
 
 class App:
@@ -69,6 +72,8 @@ class App:
 
         if self.out.dac2_ok:                         # second DAC found: voice 2 on
             self.seq.v2mode = 'mirror'
+        state.load(self)                             # the settings from last time
+        self.saver = state.Saver(self)
 
         self.apply_clock()
         self.set_v2_clock(self.v2_clock)
@@ -273,6 +278,7 @@ class App:
         # encoder
         d = self.enc.delta()
         if d:
+            self.saver.touch()
             if self.menu.open:
                 self.menu.turn(d)
             else:
@@ -286,6 +292,8 @@ class App:
                 self.publish()
                 self.draw_status()
         b = self.btn.poll()
+        if b:
+            self.saver.touch()
         if b == 'click':
             if self.menu.open:
                 self.menu.click()
@@ -297,6 +305,7 @@ class App:
         self.menu.idle()
 
         self.events()
+        self.saver.poll(self)
 
     def run(self):
         if config.ENGINE_CORE1:

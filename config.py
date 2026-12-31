@@ -24,9 +24,16 @@ TRIG_MS = 10               # length of the TRIG and END pulses
 # (e.g. the ADS1115 later) on I2C1 (GP26/GP27) from core 0.
 ENGINE_CORE1 = True
 
-# Clock source at power-up: 'ext' (CLOCK IN), 'int' (internal
+# Clock source at the very first power-up (after that the saved choice is
+# used, see SAVE_STATE): 'ext' (CLOCK IN), 'int' (internal
 # tempo) or 'demo' (internal tempo that also changes rows by itself).
 START_CLOCK = 'ext'
+
+# Remember the user's settings (row, mode, hour, octave, tempo, voice 2, ...)
+# in /state.json and load them at power-up. Saved SAVE_DELAY_MS after the last
+# knob turn or button press. Delete state.json to go back to the defaults.
+SAVE_STATE = True
+SAVE_DELAY_MS = 3000
 
 # Trigger inputs. A cable in TRIG IN 1 / TRIG IN 2 takes that voice over
 # (voice 2 then plays the next row / next triangle). How the module knows a
